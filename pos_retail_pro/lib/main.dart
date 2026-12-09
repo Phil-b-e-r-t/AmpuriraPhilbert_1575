@@ -15,12 +15,19 @@ Future<void> main() async {
         'Firebase is not configured. Follow the Firebase setup steps in README.md.';
   } else {
     try {
-      await Firebase.initializeApp(options: FirebaseConfig.currentPlatform);
+      // The timeout keeps the app from waiting forever when there is no internet.
+      await Firebase.initializeApp(options: FirebaseConfig.currentPlatform)
+          .timeout(const Duration(seconds: 8));
     } on FirebaseException catch (error) {
       firebaseAuthError =
           'Firebase could not be initialized: ${error.message ?? error.code}';
     } on UnsupportedError catch (error) {
       firebaseAuthError = error.message;
+    } catch (_) {
+      // Offline (or Firebase scripts could not load). The app must still start so
+      // sales and inventory keep working; signing in needs a connection.
+      firebaseAuthError =
+          'Could not reach Firebase. Connect to the internet and restart the app to sign in.';
     }
   }
   final state = AppState();

@@ -136,9 +136,37 @@ class AppState extends ChangeNotifier {
 
   // ───────── session / login ─────────
   Future<void> _restoreSession() async {
-    if (firebaseAuthError != null) return;
-    final user = await FirebaseAuth.instance.authStateChanges().first;
-    if (user != null) _applyFirebaseUser(user);
+    if (firebaseAuthError == null) {
+      try {
+        final user = await FirebaseAuth.instance
+            .authStateChanges()
+            .first
+            .timeout(const Duration(seconds: 5));
+        if (user != null) _applyFirebaseUser(user);
+        return; // Firebase answered: trust it (null means signed out).
+      } catch (_) {
+        // Firebase could not answer (offline or slow): use the cached sign-in below.
+      }
+    }
+    _restoreCachedUser();
+  }
+
+  /// Reopens the app for the last signed-in user when Firebase cannot be reached.
+  /// The cache is written on sign-in and removed on log out.
+  void _restoreCachedUser() {
+    final email = _prefs?.getString('cachedUserEmail');
+    if (email == null || email.isEmpty) return;
+    final name = _prefs?.getString('cachedUserName') ?? '';
+    userName = name.isNotEmpty ? name : email;
+    userEmail = email;
+    _resolveRole();
+    loggedIn = true;
+    Api.token = null;
+  }
+
+  Future<void> _clearCachedUser() async {
+    await _prefs?.remove('cachedUserEmail');
+    await _prefs?.remove('cachedUserName');
   }
 
   /// Returns null on success, or an error message to show.
@@ -221,6 +249,11 @@ class AppState extends ChangeNotifier {
     final name = (displayName ?? user.displayName)?.trim();
     userName = name != null && name.isNotEmpty ? name : (user.email ?? 'User');
     userEmail = user.email ?? '';
+    if (userEmail.isNotEmpty) {
+      // Remembered so the app can reopen offline if Firebase cannot be reached.
+      unawaited(_prefs?.setString('cachedUserEmail', userEmail));
+      unawaited(_prefs?.setString('cachedUserName', userName));
+    }
     _resolveRole();
     loggedIn = true;
     Api.token = null;
@@ -243,6 +276,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await _clearCachedUser();
     if (firebaseAuthError == null) await FirebaseAuth.instance.signOut();
     Api.token = null;
     loggedIn = false;
