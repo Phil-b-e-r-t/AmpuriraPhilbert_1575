@@ -5,10 +5,11 @@ import '../auth_link.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'data_export.dart';
 import 'promotions.dart';
 import 'staff.dart';
 
-// ─────────────────────── Settings ───────────────────────
+// ───────────────────── Settings ─────────────────────
 class SettingsPage extends StatefulWidget {
   final bool tab;
   const SettingsPage({super.key, this.tab = false});
@@ -72,6 +73,7 @@ class _SettingsPageState extends State<SettingsPage> {
               item(const Icon(Icons.credit_card), 'Payment Settings', '${s.methods.length} methods enabled', () => go(const PaymentMethodsPage())),
               item(const AppIcon(AppIcons.promotions), 'Promotions & discounts', '${s.promotions.where((p) => p.live).length} active', () => go(const PromotionsPage())),
               item(const AppIcon(AppIcons.team), 'User Management', '${s.staff.length} team members', () => go(const StaffPage())),
+              item(const Icon(Icons.download_outlined), 'Export data', 'Copy a backup of products, customers and sales', () => showSheet<void>(context, 'Export data', const ExportDataForm())),
             ],
             if (s.hasPasswordLogin)
               item(const Icon(Icons.lock_reset), 'Change password', 'Send a reset link to your email', () async {
@@ -176,7 +178,7 @@ class _SetPasswordFormState extends State<_SetPasswordForm> {
   }
 }
 
-// ─────────────────────── Business profile ───────────────────────
+// ───────────────────── Business profile ─────────────────────
 class BusinessProfilePage extends StatefulWidget {
   const BusinessProfilePage({super.key});
   @override
