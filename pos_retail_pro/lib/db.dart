@@ -4,9 +4,43 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'models.dart';
+import 'web_store.dart';
+import 'web_store_stub.dart' if (dart.library.js_interop) 'web_store_web.dart';
 
-/// Android/iOS: SQLite file.  Chrome/Edge (web): browser storage.  Same API for both.
+/// Android/iOS: SQLite file.  Chrome/Edge (web): IndexedDB.  Same API for both.
 const seedDemoData = true; // demo data now comes from the server (SEED_DEMO in server/.env)
+
+/// Old web storage (browser localStorage). Only used as a fallback when IndexedDB
+/// is not available (for example some private-browsing modes).
+class _PrefsWebStore implements WebStore {
+  @override
+  Future<bool> isInitialized() async => (await SharedPreferences.getInstance()).getBool('web_init') ?? false;
+
+  @override
+  Future<void> markInitialized() async => (await SharedPreferences.getInstance()).setBool('web_init', true);
+
+  @override
+  Future<List<Map<String, Object?>>> all(String table) async {
+    final raw = (await SharedPreferences.getInstance()).getString('tbl_$table') ?? '[]';
+    return (jsonDecode(raw) as List).map((e) => Map<String, Object?>.from(e as Map)).toList();
+  }
+
+  @override
+  Future<void> put(String table, Map<String, Object?> row) async {
+    final rows = await all(table);
+    final i = rows.indexWhere((r) => r['id'] == row['id']);
+    if (i >= 0) {
+      rows[i] = row;
+    } else {
+      rows.add(row);
+    }
+    await replaceTable(table, rows);
+  }
+
+  @override
+  Future<void> replaceTable(String table, List<Map<String, Object?>> rows) async =>
+      (await SharedPreferences.getInstance()).setString('tbl_$table', jsonEncode(rows));
+}
 
 class Db {
   static Database? _d;
@@ -88,35 +122,47 @@ class Db {
     );
   }
 
-  // ───────── web (browser storage) ─────────
-  static Future<List<Map<String, Object?>>> _wl(String t) async {
-    final sp = await SharedPreferences.getInstance();
-    if (!(sp.getBool('web_init') ?? false)) {
-      final seed = seedDemoData
-          ? _seedData()
-          : <String, List<Map<String, Object?>>>{'products': [], 'customers': [], 'sales': []};
-      for (final e in seed.entries) {
-        await sp.setString('tbl_${e.key}', jsonEncode(e.value));
-      }
-      await sp.setBool('web_init', true);
+  // ───────── web (IndexedDB) ─────────
+  static const _webTables = ['products', 'customers', 'sales'];
+  static Future<WebStore>? _web;
+  static Future<WebStore> _webStore() => _web ??= _openWebStore();
+
+  static Future<WebStore> _openWebStore() async {
+    WebStore store;
+    try {
+      store = await openWebStore();
+    } catch (_) {
+      store = _PrefsWebStore(); // IndexedDB unavailable: keep using localStorage
     }
-    final raw = sp.getString('tbl_$t') ?? '[]';
-    return (jsonDecode(raw) as List).map((e) => Map<String, Object?>.from(e as Map)).toList();
+    if (!await store.isInitialized()) {
+      final sp = await SharedPreferences.getInstance();
+      final Map<String, List<Map<String, Object?>>> data;
+      if (sp.getBool('web_init') ?? false) {
+        // Data saved by an earlier version in localStorage: copy it over.
+        // The old copy is left in place, so nothing is lost if anything goes wrong.
+        data = {
+          for (final t in _webTables)
+            t: (jsonDecode(sp.getString('tbl_$t') ?? '[]') as List)
+                .map((e) => Map<String, Object?>.from(e as Map))
+                .toList(),
+        };
+      } else {
+        data = seedDemoData ? _seedData() : {for (final t in _webTables) t: <Map<String, Object?>>[]};
+      }
+      for (final e in data.entries) {
+        await store.replaceTable(e.key, e.value);
+      }
+      await store.markInitialized();
+    }
+    return store;
   }
+
+  static Future<List<Map<String, Object?>>> _wl(String t) async => (await _webStore()).all(t);
 
   static Future<void> _ws(String t, List<Map<String, Object?>> rows) async =>
-      (await SharedPreferences.getInstance()).setString('tbl_$t', jsonEncode(rows));
+      (await _webStore()).replaceTable(t, rows);
 
-  static Future<void> _wUpsert(String t, Map<String, Object?> row) async {
-    final rows = await _wl(t);
-    final i = rows.indexWhere((r) => r['id'] == row['id']);
-    if (i >= 0) {
-      rows[i] = row;
-    } else {
-      rows.add(row);
-    }
-    await _ws(t, rows);
-  }
+  static Future<void> _wUpsert(String t, Map<String, Object?> row) async => (await _webStore()).put(t, row);
 
   // ───────── public API (same for every platform) ─────────
   static Future<List<Product>> products() async {
