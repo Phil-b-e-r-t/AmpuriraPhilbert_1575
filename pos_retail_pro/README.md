@@ -53,6 +53,10 @@ email/password account. Firebase remembers a signed-in user on the device, so
 after a successful sign-in the app can reopen and work offline. A first-time
 sign-in still needs internet access.
 
+If Firebase cannot be reached when the app starts (no internet), the app still
+opens for the user who last signed in on that device. That cached sign-in is
+removed when the user logs out.
+
 Signed-in accounts have owner access to inventory stored on that installation.
 Firebase Auth identifies users but does not sync POS records or assign app
 roles.
@@ -86,13 +90,26 @@ The first build takes several minutes because Flutter is downloaded each time.
 ## Offline storage
 
 Products, customers, stock updates, and sales are saved to SQLite on Android
-and iOS, and to browser storage on web. They remain available offline on that
-device. Data is not synced between devices or backed up to Firebase. Clearing
-the app/browser data removes the local copy. Export or backup is not currently
-provided.
+and iOS, and to IndexedDB in the browser on web. They remain available offline
+on that device. Data from earlier versions that was kept in browser
+localStorage is copied to IndexedDB automatically the first time the new
+version opens (the old copy is left untouched). If IndexedDB is unavailable
+(for example in some private-browsing modes) the app falls back to localStorage.
+
+Data is not synced between devices or backed up to Firebase. Clearing the
+app/browser data removes the local copy. Owners can use **Settings > Export
+data** to copy a full JSON backup, a sales CSV, or an inventory CSV to the
+clipboard. This works offline.
 
 On web, open the deployed site once while online so the browser can cache the
 app. After that it opens offline (the web build bundles CanvasKit locally).
+
+### Offline font (optional)
+
+The app uses the Inter font through `google_fonts`. To make the font available
+on a first launch with no internet, copy the Inter `.ttf` files listed in
+`assets/google_fonts/README.md` into `assets/google_fonts/`. Without them the
+app downloads Inter the first time it is online and caches it.
 
 ## PayPal (optional)
 
