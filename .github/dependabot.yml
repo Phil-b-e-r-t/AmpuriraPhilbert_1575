@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /pos_retail_pro
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /pos_retail_pro/server
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
